@@ -11,8 +11,8 @@ from pyrogram.types import InlineKeyboardMarkup, InputMediaPhoto, Message
 from pytgcalls.exceptions import NoActiveGroupCall
 
 import config
-from FoxyMusic import (Apple, Resso, SoundCloud, Spotify, Telegram, YouTube,
-                        app)
+from FoxyMusic import (Apple, Resso, SoundCloud, Spotify, Telegram, Universal,
+                        YouTube, app)
 from FoxyMusic.core.call import Alone
 from FoxyMusic.utils import seconds_to_min, time_to_seconds
 from FoxyMusic.utils.database import is_thumb_on
@@ -64,14 +64,13 @@ async def play_commnd(
     url,
     fplay,
 ):
-    # Delete user's /play command message
     try:
         await message.delete()
     except Exception:
         pass
 
     emoji = "⚡"
-    if False:  # thumbnails disabled
+    if False:
         mystic = await message.reply_photo(
             photo=config.STREAM_IMG_URL,
             caption=_["play_2"].format(channel) if channel else _["play_1"],
@@ -310,35 +309,50 @@ async def play_commnd(
                 return await mystic.edit_text(err)
             return
         else:
+            search_query = None
             try:
-                await Alone.stream_call(url)
-            except NoActiveGroupCall:
-                await mystic.edit_text(_["black_9"])
-                return await app.send_message(
-                    chat_id=config.LOGGER_ID,
-                    text=_["play_17"],
-                )
-            except Exception as e:
-                return await mystic.edit_text(_["general_2"].format(type(e).__name__))
-            await mystic.edit_text(_["str_2"])
-            try:
-                await stream(
-                    _,
-                    mystic,
-                    message.from_user.id,
-                    url,
-                    chat_id,
-                    message.from_user.first_name,
-                    message.chat.id,
-                    video=video,
-                    streamtype="index",
-                    forceplay=fplay,
-                )
-            except Exception as e:
-                ex_type = type(e).__name__
-                err = e if ex_type == "AssistantErr" else _["general_2"].format(ex_type)
-                return await mystic.edit_text(err)
-            return await play_logs(message, streamtype="M3u8 or Index Link")
+                search_query = await Universal.search_query(url)
+            except Exception:
+                search_query = None
+
+            if search_query:
+                try:
+                    details, track_id = await YouTube.track(search_query)
+                except Exception:
+                    return await mystic.edit_text(_["play_3"])
+                streamtype = "youtube"
+                img = details["thumb"]
+                cap = _["play_10"].format(details["title"], details["duration_min"])
+            else:
+                try:
+                    await Alone.stream_call(url)
+                except NoActiveGroupCall:
+                    await mystic.edit_text(_["black_9"])
+                    return await app.send_message(
+                        chat_id=config.LOGGER_ID,
+                        text=_["play_17"],
+                    )
+                except Exception as e:
+                    return await mystic.edit_text(_["general_2"].format(type(e).__name__))
+                await mystic.edit_text(_["str_2"])
+                try:
+                    await stream(
+                        _,
+                        mystic,
+                        message.from_user.id,
+                        url,
+                        chat_id,
+                        message.from_user.first_name,
+                        message.chat.id,
+                        video=video,
+                        streamtype="index",
+                        forceplay=fplay,
+                    )
+                except Exception as e:
+                    ex_type = type(e).__name__
+                    err = e if ex_type == "AssistantErr" else _["general_2"].format(ex_type)
+                    return await mystic.edit_text(err)
+                return await play_logs(message, streamtype="M3u8 or Index Link")
     else:
         if len(message.command) < 2:
             buttons = botplaylist_markup(_)
@@ -423,7 +437,7 @@ async def play_commnd(
                 "f" if fplay else "d",
                 await is_thumb_on(chat_id),
             )
-            if False:  # thumbnails disabled
+            if False:
                 await mystic.edit_media(
                     media=InputMediaPhoto(img, caption=cap),
                     reply_markup=InlineKeyboardMarkup(buttons),
@@ -447,7 +461,7 @@ async def play_commnd(
                     details["title"].title(),
                     details["duration_min"],
                 )
-                if False:  # thumbnails disabled
+                if False:
                     await mystic.edit_media(
                         media=InputMediaPhoto(details["thumb"], caption=cap),
                         reply_markup=InlineKeyboardMarkup(buttons),
@@ -464,7 +478,7 @@ async def play_commnd(
                     "f" if fplay else "d",
                     await is_thumb_on(chat_id),
                 )
-                if False:  # thumbnails disabled
+                if False:
                     await mystic.edit_media(
                         media=InputMediaPhoto(img, caption=cap),
                         reply_markup=InlineKeyboardMarkup(buttons),
@@ -495,7 +509,7 @@ async def play_music(client, CallbackQuery, _):
     except:
         pass
 
-    if False:  # thumbnails disabled
+    if False:
         try:
             mystic = await CallbackQuery.edit_message_media(
                 media=InputMediaPhoto(
@@ -602,7 +616,7 @@ async def play_playlists_command(client, CallbackQuery, _):
     except:
         pass
 
-    if False:  # thumbnails disabled
+    if False:
         try:
             mystic = await CallbackQuery.edit_message_media(
                 media=InputMediaPhoto(
@@ -698,7 +712,7 @@ async def music_thumb_cb(client, CallbackQuery, _):
         return
 
     from FoxyMusic.utils.database import thumb_off, thumb_on
-    if False:  # thumbnails disabled
+    if False:
         await thumb_off(chat_id)
     else:
         await thumb_on(chat_id)
@@ -711,7 +725,7 @@ async def music_thumb_cb(client, CallbackQuery, _):
     buttons = track_markup(_, vidid, user_id, channel, fplay, await is_thumb_on(chat_id))
     cap = _["play_10"].format(details["title"], details["duration_min"])
 
-    if False:  # thumbnails disabled
+    if False:
         try:
             return await CallbackQuery.edit_message_media(
                 media=InputMediaPhoto(details["thumb"], caption=cap),
@@ -746,15 +760,15 @@ async def playlist_thumb_cb(client, CallbackQuery, _):
         return
 
     from FoxyMusic.utils.database import thumb_off, thumb_on
-    if False:  # thumbnails disabled
+    if False:
         await thumb_off(chat_id)
     else:
         await thumb_on(chat_id)
 
     buttons = playlist_markup(_, vidid, user_id, ptype, channel, fplay, await is_thumb_on(chat_id))
-    cap = _["play_11"].format(app.mention, CallbackQuery.from_user.mention) # Simplified
+    cap = _["play_11"].format(app.mention, CallbackQuery.from_user.mention)
 
-    if False:  # thumbnails disabled
+    if False:
         try:
             return await CallbackQuery.edit_message_media(
                 media=InputMediaPhoto(config.STREAM_IMG_URL, caption=cap),
@@ -789,14 +803,14 @@ async def live_thumb_cb(client, CallbackQuery, _):
         return
 
     from FoxyMusic.utils.database import thumb_off, thumb_on
-    if False:  # thumbnails disabled
+    if False:
         await thumb_off(chat_id)
     else:
         await thumb_on(chat_id)
 
     buttons = livestream_markup(_, vidid, user_id, mode, channel, fplay, await is_thumb_on(chat_id))
 
-    if False:  # thumbnails disabled
+    if False:
         try:
             return await CallbackQuery.edit_message_media(
                 media=InputMediaPhoto(config.STREAM_IMG_URL, caption=_["play_13"]),
@@ -831,7 +845,7 @@ async def slider_thumb_cb(client, CallbackQuery, _):
         return
 
     from FoxyMusic.utils.database import thumb_off, thumb_on
-    if False:  # thumbnails disabled
+    if False:
         await thumb_off(chat_id)
     else:
         await thumb_on(chat_id)
@@ -844,7 +858,7 @@ async def slider_thumb_cb(client, CallbackQuery, _):
     buttons = slider_markup(_, vidid, user_id, query, int(query_type), channel, fplay, await is_thumb_on(chat_id))
     cap = _["play_10"].format(title.title(), duration_min)
 
-    if False:  # thumbnails disabled
+    if False:
         try:
             return await CallbackQuery.edit_message_media(
                 media=InputMediaPhoto(thumbnail, caption=cap),
@@ -916,4 +930,3 @@ async def slider_queries(client, CallbackQuery, _):
             text=_["play_10"].format(title.title(), duration_min),
             reply_markup=InlineKeyboardMarkup(buttons),
       )
-  
