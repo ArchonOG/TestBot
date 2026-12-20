@@ -160,6 +160,38 @@ async def get_autoplay(
     return []
 
 
+def _youtube_url(link: str, videoid: Union[bool, str] = None) -> str:
+    value = str(link or "").strip()
+    if videoid:
+        value = f"https://www.youtube.com/watch?v={value}"
+    if re.fullmatch(r"[A-Za-z0-9_-]{11}", value):
+        value = f"https://www.youtube.com/watch?v={value}"
+    return value
+
+
+def _extract_youtube_info(link: str, download: bool = False, audio_only: bool = False):
+    """Run yt-dlp outside the event loop and return validated metadata/source."""
+    options = {
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+        "skip_download": not download,
+        "socket_timeout": 20,
+        "retries": 2,
+        "extractor_retries": 2,
+    }
+    if audio_only:
+        options["format"] = "bestaudio/best"
+    with yt_dlp.YoutubeDL(options) as ydl:
+        return ydl.extract_info(link, download=download)
+
+
+async def _extract_youtube_info_async(link: str, download: bool = False, audio_only: bool = False):
+    return await asyncio.to_thread(
+        _extract_youtube_info, link, download=download, audio_only=audio_only
+    )
+
+
 class YouTubeAPI:
     def __init__(self):
         self.base = "https://www.youtube.com/watch?v="
@@ -190,18 +222,42 @@ class YouTubeAPI:
         return None
 
     async def details(self, link: str, videoid: Union[bool, str] = None):
-        if videoid:
-            link = self.base + link
-        if "&" in link:
-            link = link.split("&")[0]
-        results = VideosSearch(link, limit=1)
-        for result in (await results.next())["result"]:
-            title = result["title"]
-            duration_min = result["duration"]
-            thumbnail = result["thumbnails"][0]["url"].split("?")[0]
-            vidid = result["id"]
-            duration_sec = int(time_to_seconds(duration_min)) if duration_min else 0
-        return title, duration_min, duration_sec, thumbnail, vidid
+        url = _youtube_url(link, videoid)
+        try:
+            results = VideosSearch(url, limit=1)
+            payload = await results.next()
+            found = (payload or {}).get("result") or []
+            if found:
+                result = found[0]
+                title = result.get("title") or "Unknown title"
+                duration_min = result.get("duration") or "0:00"
+                thumbnail_list = result.get("thumbnails") or []
+                thumbnail = (thumbnail_list[0].get("url", "").split("?")[0]
+                             if thumbnail_list else "")
+                vidid = result.get("id") or ""
+                duration_sec = int(time_to_seconds(duration_min)) if duration_min else 0
+                if vidid:
+                    return title, duration_min, duration_sec, thumbnail, vidid
+        except Exception:
+            pass
+
+        # Search API can intermittently fail or return an empty result.
+        # yt-dlp metadata is a secondary resolver for direct video links.
+        info = await _extract_youtube_info_async(url)
+        if not info or not info.get("id"):
+            raise ValueError("YouTube returned no playable video details")
+        duration_sec = int(info.get("duration") or 0)
+        duration_min = (
+            f"{duration_sec // 60}:{duration_sec % 60:02d}" if duration_sec else "0:00"
+        )
+        thumbnail = info.get("thumbnail") or ""
+        return (
+            info.get("title") or "Unknown title",
+            duration_min,
+            duration_sec,
+            thumbnail.split("?")[0],
+            info["id"],
+        )
 
     async def title(self, link: str, videoid: Union[bool, str] = None):
         if videoid:
@@ -264,23 +320,45 @@ class YouTubeAPI:
         return ids
 
     async def track(self, link: str, videoid: Union[bool, str] = None):
-        if videoid:
-            link = self.base + link
-        if "&" in link:
-            link = link.split("&")[0]
-        results = VideosSearch(link, limit=1)
-        for result in (await results.next())["result"]:
-            title = result["title"]
-            duration_min = result["duration"]
-            vidid = result["id"]
-            yturl = result["link"]
-            thumbnail = result["thumbnails"][0]["url"].split("?")[0]
+        url = _youtube_url(link, videoid)
+        try:
+            results = VideosSearch(url, limit=1)
+            payload = await results.next()
+            found = (payload or {}).get("result") or []
+            if found:
+                result = found[0]
+                vidid = result.get("id")
+                if vidid:
+                    thumbnail_list = result.get("thumbnails") or []
+                    thumbnail = (
+                        thumbnail_list[0].get("url", "").split("?")[0]
+                        if thumbnail_list else ""
+                    )
+                    track_details = {
+                        "title": result.get("title") or "Unknown title",
+                        "link": result.get("link") or f"https://www.youtube.com/watch?v={vidid}",
+                        "vidid": vidid,
+                        "duration_min": result.get("duration") or "0:00",
+                        "thumb": thumbnail,
+                    }
+                    return track_details, vidid
+        except Exception:
+            pass
+
+        info = await _extract_youtube_info_async(url)
+        if not info or not info.get("id"):
+            raise ValueError("Unable to fetch YouTube track details")
+        vidid = info["id"]
+        duration_sec = int(info.get("duration") or 0)
+        duration_min = (
+            f"{duration_sec // 60}:{duration_sec % 60:02d}" if duration_sec else "0:00"
+        )
         track_details = {
-            "title": title,
-            "link": yturl,
+            "title": info.get("title") or "Unknown title",
+            "link": info.get("webpage_url") or f"https://www.youtube.com/watch?v={vidid}",
             "vidid": vidid,
             "duration_min": duration_min,
-            "thumb": thumbnail,
+            "thumb": (info.get("thumbnail") or "").split("?")[0],
         }
         return track_details, vidid
 
@@ -324,6 +402,46 @@ class YouTubeAPI:
         thumbnail = result[query_type]["thumbnails"][0]["url"].split("?")[0]
         return title, duration_min, thumbnail, vidid
 
+    async def stream_url(self, link: str, videoid: Union[bool, str] = None):
+        """Resolve a fresh audio/video CDN URL for Telegram streaming.
+
+        This is a fallback when the configured download API is unavailable.
+        The extraction runs in a worker thread so it does not block the bot loop.
+        """
+        url = _youtube_url(link, videoid)
+        try:
+            info = await _extract_youtube_info_async(url, audio_only=True)
+            if not info:
+                return None
+
+            # yt-dlp may return a single direct URL or a list of formats.
+            direct = info.get("url")
+            if direct:
+                return direct
+
+            formats = info.get("formats") or []
+            candidates = [
+                item for item in formats
+                if item.get("url") and item.get("acodec") not in (None, "none")
+            ]
+            if not candidates:
+                return None
+            candidates.sort(
+                key=lambda item: (
+                    item.get("vcodec") in (None, "none"),
+                    item.get("abr") or item.get("tbr") or 0,
+                ),
+                reverse=True,
+            )
+            return candidates[0]["url"]
+        except Exception as exc:
+            # Keep the exception in logs without exposing credentials or full URLs.
+            import logging
+            logging.getLogger(__name__).warning(
+                "YouTube direct stream extraction failed: %s", type(exc).__name__
+            )
+            return None
+
     async def download(
         self,
         link: str,
@@ -350,3 +468,4 @@ class YouTubeAPI:
 
 
 YouTube = YouTubeAPI()
+    
