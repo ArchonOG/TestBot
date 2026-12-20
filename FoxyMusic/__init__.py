@@ -19,6 +19,7 @@ userbot = Userbot()
 
 from .platforms import (Apple, Carbon, Resso, Soundcloud, Spotify, Telegram,
                         Youtube)
+from .platforms.Universal import UniversalAPI
 
 Apple = Apple.AppleAPI()
 Carbon = Carbon.CarbonAPI()
@@ -27,3 +28,4 @@ Spotify = Spotify.SpotifyAPI()
 Resso = Resso.RessoAPI()
 Telegram = Telegram.TeleAPI()
 YouTube = Youtube.YouTubeAPI()
+Universal = UniversalAPI()
