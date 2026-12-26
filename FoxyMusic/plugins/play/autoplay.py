@@ -80,13 +80,33 @@ async def askip_command(client, message: Message, _, chat_id):
 
     popped = check.pop(0)
     try:
-        vidid = popped["vidid"]
-        related = await YouTube.get_related_videos(vidid)
-        if not related:
-            return
+        vidid = popped.get("vidid")
+        if not vidid:
+            return await message.reply_text("» ᴛʜɪs ᴛʀᴀᴄᴋ ᴄᴀɴɴᴏᴛ ʙᴇ sᴋɪᴘᴘᴇᴅ ᴡɪᴛʜ ᴀᴜᴛᴏᴘʟᴀʏ.")
 
-        video_id = random.choice(related)
-        details, track_id = await YouTube.track(video_id, True)
+        related = await YouTube.get_autoplay(vidid, retries=3, limit=10)
+        if not related:
+            return await message.reply_text("» ɴᴏ ᴀᴜᴛᴏᴘʟᴀʏ ʀᴇᴄᴏᴍᴍᴇɴᴅᴀᴛɪᴏɴs ғᴏᴜɴᴅ.")
+
+        candidates = list(related)
+        random.shuffle(candidates)
+        details = None
+        for candidate in candidates:
+            video_id = (
+                candidate.get("vidid")
+                or candidate.get("video_id")
+                or candidate.get("id")
+            )
+            if not video_id:
+                continue
+            try:
+                details, track_id = await YouTube.track(video_id, True)
+                if details and details.get("title"):
+                    break
+            except Exception:
+                details = None
+        if not details:
+            return await message.reply_text("» ᴜɴᴀʙʟᴇ ᴛᴏ ғᴇᴛᴄʜ ᴀ ɴᴇxᴛ sᴏɴɢ.")
 
         await stream(
             _,
@@ -100,5 +120,5 @@ async def askip_command(client, message: Message, _, chat_id):
             streamtype="youtube",
             forceplay=True,
         )
-    except:
-        pass
+    except Exception as e:
+        await message.reply_text(f"» ᴀᴜᴛᴏᴘʟᴀʏ sᴋɪᴘ ғᴀɪʟᴇᴅ: {type(e).__name__}")
