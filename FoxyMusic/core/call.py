@@ -485,17 +485,47 @@ class Call:
             if not check:
                 if await is_autoplay_on(chat_id):
                     try:
-                        vidid = popped["vidid"]
-                        related = await YouTube.get_related_videos(vidid)
+                        vidid = popped.get("vidid") if popped else None
+                        if not vidid:
+                            raise ValueError("Autoplay seed video ID is missing")
+
+                        # This project exposes recommendations through get_autoplay(),
+                        # not get_related_videos(). The old method name raised
+                        # AttributeError, which was silently swallowed and caused
+                        # the assistant to leave the voice chat.
+                        related = await YouTube.get_autoplay(vidid, retries=3, limit=10)
                         if not related:
-                            return await _clear_(chat_id)
-                        video_id = random.choice(related)
-                        try:
-                            details, track_id = await YouTube.track(video_id, True)
-                            if not details.get("title"):
-                                raise Exception("no details")
-                        except:
-                            raise Exception("fetch fail")
+                            LOGGER(__name__).warning(
+                                "Autoplay returned no recommendations for chat=%s seed=%s",
+                                chat_id, vidid
+                            )
+                            raise ValueError("No autoplay recommendations returned")
+
+                        candidates = list(related)
+                        random.shuffle(candidates)
+                        details = None
+                        video_id = None
+                        for candidate in candidates:
+                            candidate_id = (
+                                candidate.get("vidid")
+                                or candidate.get("video_id")
+                                or candidate.get("id")
+                            )
+                            if not candidate_id:
+                                continue
+                            try:
+                                candidate_details, _track_id = await YouTube.track(candidate_id, True)
+                                if candidate_details and candidate_details.get("title"):
+                                    details = candidate_details
+                                    video_id = candidate_id
+                                    break
+                            except Exception as candidate_error:
+                                LOGGER(__name__).warning(
+                                    "Autoplay candidate failed chat=%s video=%s error=%s",
+                                    chat_id, candidate_id, candidate_error
+                                )
+                        if not details or not video_id:
+                            raise ValueError("All autoplay recommendations failed")
 
                         from FoxyMusic.utils.stream.queue import put_queue
                         await put_queue(
@@ -512,8 +542,14 @@ class Call:
                         )
                         # Re-fetch check because put_queue added a song
                         check = db.get(chat_id)
-                    except:
-                        pass
+                    except Exception as autoplay_error:
+                        try:
+                            LOGGER(__name__).exception(
+                                "Autoplay failed for chat=%s: %s",
+                                chat_id, autoplay_error
+                            )
+                        except Exception:
+                            pass
 
                 if not check:
                     await _clear_(chat_id)
