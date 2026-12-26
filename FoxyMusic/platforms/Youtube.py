@@ -16,7 +16,7 @@ import aiohttp
 # ---------------------------------------------------------------------------
 
 API_URL = os.getenv("FOXY_API_URL", "https://disposal-rapids-galleries-producer.trycloudflare.com").rstrip("/")
-API_KEY = os.getenv("FOXY_API_KEY", "FoxyApiBWJ7yJe").strip()
+API_KEY = os.getenv("FOXY_API_KEY", "FoxyApi8wP7u0i").strip()
 
 # API key is sent using the supported header formats. Query auth is also
 # included for deployments whose middleware accepts api_key query parameters.
