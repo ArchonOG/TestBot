@@ -15,7 +15,7 @@ import aiohttp
 # FoxyAPI configuration
 # ---------------------------------------------------------------------------
 
-API_URL = os.getenv("FOXY_API_URL", "https://api.foxry.in").rstrip("/")
+API_URL = os.getenv("FOXY_API_URL", "https://disposal-rapids-galleries-producer.trycloudflare.com").rstrip("/")
 API_KEY = os.getenv("FOXY_API_KEY", "FoxyApisBjAWWK").strip()
 
 # API key is sent using the supported header formats. Query auth is also
